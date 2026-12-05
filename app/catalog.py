@@ -73,12 +73,11 @@ def build_descriptor(item: dict) -> dict:
         # providerRef 是唯一路由依据：KCQ 只原样带回，不解析
         "providerRef": {"thscode": thscode, "assetType": asset_type or ""},
         "capabilities": {
-            "bars": {"periods": ["daily"], "adjustments": adjustments_of(instrument_type)}
+            "bars": {"periods": ["D"], "adjustments": adjustments_of(instrument_type)}
         },
     }
     session_id = session_id_of(instrument_type)
-    if session_id is not None:
-        descriptor["sessionId"] = session_id
+    descriptor["marketModelId"] = session_id or "CN"
     return descriptor
 
 
