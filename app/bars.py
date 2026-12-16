@@ -18,7 +18,7 @@ _TRADING_DAY_TO_CALENDAR = 1.6
 _WINDOW_MARGIN_DAYS = 10
 
 # 仅支持日线（同花顺端外无分钟级行情）
-SUPPORTED_PERIOD = "daily"
+SUPPORTED_PERIOD = "D"
 
 # 上游 asset_type → (历史K线端点, 时间字段名, 是否支持 adjust 参数, 周期参数名, 周期值)
 #
@@ -47,13 +47,6 @@ ROUTES: dict[str, tuple[str, str, bool, str, str]] = {
 
 # 上游 asset_type → 成交量单位（实测所得，见 docs/UPSTREAM_CONTRACT.md §4）
 # A股/指数/ETF 为「股」，期货/期权为「手」。
-VOLUME_UNITS: dict[str, str] = {
-    "a-share": "share",
-    "a-share-index": "share",
-    "fund-etf": "share",
-    "futures": "contract",
-    "options": "contract",
-}
 
 # KCQ KLineAdjustment → 上游 adjust 参数
 ADJUSTMENT_TO_UPSTREAM: dict[str, str] = {
@@ -152,7 +145,7 @@ async def fetch_bars(
     instrument: dict,
     period: str,
     adjustment: str,
-    bar_aggregation: str,
+    aggregation: str,
     limit: int,
     before_timestamp: int | None,
     now_ms: int,
@@ -160,6 +153,9 @@ async def fetch_bars(
     """取日线：校验 → 翻译区间 → 路由取数 → 解析 → 组装 KCQ 响应。"""
     thscode, asset_type = parse_thscode(instrument)
     _validate(period, adjustment, asset_type)
+    # THS 只有原生日线；其它口径必须显式拒绝，不能静默忽略。
+    if aggregation != "original":
+        raise ThsApiError(UNSUPPORTED_CAPABILITY, f"unsupported aggregation: {aggregation}")
 
     route = ROUTES.get(asset_type)
     if route is None:
@@ -194,14 +190,6 @@ async def fetch_bars(
     older_data = "exhausted" if (capped or len(items) < limit) else "available"
 
     return {
-        "instrumentId": instrument.get("id", ""),
-        "period": period,
-        "adjustment": adjustment,
-        "barAggregation": bar_aggregation,
-        "timezone": TIMEZONE,
-        # 必须显式返回：KCQ 内置兜底会把 CN 非指数品种当 lot(手)，
-        # 而同花顺 A 股是股 → 不覆盖会放大 100 倍且图形无异常
-        "volumeUnit": VOLUME_UNITS.get(asset_type, "share"),
         "items": items,
         "olderData": older_data,
     }
