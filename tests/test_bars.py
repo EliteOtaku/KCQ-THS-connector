@@ -57,9 +57,9 @@ async def test_routes_to_correct_endpoint(
     await bars.fetch_bars(
         fake_upstream,
         instrument=instrument(thscode, asset_type),
-        period="daily",
+        period="D",
         adjustment="none",
-        bar_aggregation="original",
+        aggregation="original",
         limit=10,
         before_timestamp=None,
         now_ms=NOW,
@@ -74,9 +74,9 @@ async def test_date_ms_field_parsed(fake_upstream, asset_type):
     result = await bars.fetch_bars(
         fake_upstream,
         instrument=instrument("600519.SH", asset_type),
-        period="daily",
+        period="D",
         adjustment="none",
-        bar_aggregation="original",
+        aggregation="original",
         limit=10,
         before_timestamp=None,
         now_ms=NOW,
@@ -91,9 +91,9 @@ async def test_timestamp_field_parsed(fake_upstream, asset_type):
     result = await bars.fetch_bars(
         fake_upstream,
         instrument=instrument("IC2612.CFE", asset_type),
-        period="daily",
+        period="D",
         adjustment="none",
-        bar_aggregation="original",
+        aggregation="original",
         limit=10,
         before_timestamp=None,
         now_ms=NOW,
@@ -111,20 +111,32 @@ async def test_timestamp_field_parsed(fake_upstream, asset_type):
         ("options", "contract"),
     ],
 )
-async def test_volume_unit_is_explicit(fake_upstream, asset_type, expected_unit):
-    """量纲必须显式返回：A股/指数/ETF=股，期货/期权=手。"""
+async def test_volume_unit_declared_on_descriptor(fake_upstream, asset_type, expected_unit):
+    """成交量单位由品种描述声明，不在 K 线响应里重复。"""
+    from app import catalog
+
+    descriptor = catalog.build_descriptor(
+        {
+            "thscode": "600519.SH",
+            "name": "贵州茅台",
+            "exchange": "SH",
+            "asset_type": asset_type,
+            "currency": "CNY",
+        }
+    )
+    assert descriptor["volumeUnit"] == expected_unit
     fake_upstream.set_default({"item": [A_SHARE_ITEM]})
     result = await bars.fetch_bars(
         fake_upstream,
         instrument=instrument("600519.SH", asset_type),
-        period="daily",
+        period="D",
         adjustment="none",
-        bar_aggregation="original",
+        aggregation="original",
         limit=10,
         before_timestamp=None,
         now_ms=NOW,
     )
-    assert result["volumeUnit"] == expected_unit
+    assert "volumeUnit" not in result
 
 
 @pytest.mark.parametrize(
@@ -137,9 +149,9 @@ async def test_adjust_mapping_for_a_share(fake_upstream, adjustment, expected_pa
     await bars.fetch_bars(
         fake_upstream,
         instrument=instrument("600519.SH", "a-share"),
-        period="daily",
+        period="D",
         adjustment=adjustment,
-        bar_aggregation="original",
+        aggregation="original",
         limit=10,
         before_timestamp=None,
         now_ms=NOW,
@@ -157,9 +169,9 @@ async def test_adjust_not_sent_for_non_a_share(fake_upstream, asset_type):
     await bars.fetch_bars(
         fake_upstream,
         instrument=instrument("000001.SH", asset_type),
-        period="daily",
+        period="D",
         adjustment="none",
-        bar_aggregation="original",
+        aggregation="original",
         limit=10,
         before_timestamp=None,
         now_ms=NOW,
@@ -174,9 +186,9 @@ async def test_splits_rejected(fake_upstream):
         await bars.fetch_bars(
             fake_upstream,
             instrument=instrument("600519.SH", "a-share"),
-            period="daily",
+            period="D",
             adjustment="splits",
-            bar_aggregation="original",
+            aggregation="original",
             limit=10,
             before_timestamp=None,
             now_ms=NOW,
@@ -191,9 +203,9 @@ async def test_adjust_rejected_for_non_a_share(fake_upstream, asset_type):
         await bars.fetch_bars(
             fake_upstream,
             instrument=instrument("000001.SH", asset_type),
-            period="daily",
+            period="D",
             adjustment="qfq",
-            bar_aggregation="original",
+            aggregation="original",
             limit=10,
             before_timestamp=None,
             now_ms=NOW,
@@ -201,7 +213,7 @@ async def test_adjust_rejected_for_non_a_share(fake_upstream, asset_type):
     assert exc.value.kcq_code == "UNSUPPORTED_CAPABILITY"
 
 
-@pytest.mark.parametrize("period", ["1min", "5min", "60min", "weekly", "monthly", "4h"])
+@pytest.mark.parametrize("period", ["1", "5", "60", "W", "M", "240"])
 async def test_non_daily_period_rejected(fake_upstream, period):
     """只支持日线；其他周期一律 UNSUPPORTED_CAPABILITY（触发源流转）。"""
     with pytest.raises(ThsApiError) as exc:
@@ -210,7 +222,7 @@ async def test_non_daily_period_rejected(fake_upstream, period):
             instrument=instrument("600519.SH", "a-share"),
             period=period,
             adjustment="none",
-            bar_aggregation="original",
+            aggregation="original",
             limit=10,
             before_timestamp=None,
             now_ms=NOW,
@@ -224,9 +236,9 @@ async def test_start_and_end_always_sent(fake_upstream):
     await bars.fetch_bars(
         fake_upstream,
         instrument=instrument("IC2612.CFE", "futures"),
-        period="daily",
+        period="D",
         adjustment="none",
-        bar_aggregation="original",
+        aggregation="original",
         limit=30,
         before_timestamp=None,
         now_ms=NOW,
@@ -253,9 +265,9 @@ async def test_period_parameter_per_domain(
     await bars.fetch_bars(
         fake_upstream,
         instrument=instrument("600519.SH", asset_type),
-        period="daily",
+        period="D",
         adjustment="none",
-        bar_aggregation="original",
+        aggregation="original",
         limit=10,
         before_timestamp=None,
         now_ms=NOW,
@@ -274,9 +286,9 @@ async def test_limit_truncates_to_last_items(fake_upstream):
     result = await bars.fetch_bars(
         fake_upstream,
         instrument=instrument("600519.SH", "a-share"),
-        period="daily",
+        period="D",
         adjustment="none",
-        bar_aggregation="original",
+        aggregation="original",
         limit=10,
         before_timestamp=None,
         now_ms=NOW,
@@ -285,41 +297,37 @@ async def test_limit_truncates_to_last_items(fake_upstream):
     assert result["items"][-1]["timestamp"] == 1_797_000_000_000 + 49 * 86_400_000
 
 
-async def test_response_echoes_request_fields(fake_upstream):
-    """响应原样回传 instrumentId / period / adjustment / barAggregation。"""
+async def test_response_omits_request_echoes(fake_upstream):
+    """响应只返回 items 与 olderData，不再重复请求字段和推导字段。"""
     fake_upstream.set_default({"item": [A_SHARE_ITEM]})
     result = await bars.fetch_bars(
         fake_upstream,
         instrument=instrument("600519.SH", "a-share"),
-        period="daily",
+        period="D",
         adjustment="qfq",
-        bar_aggregation="aligned",
+        aggregation="original",
         limit=10,
         before_timestamp=None,
         now_ms=NOW,
     )
-    assert result["instrumentId"] == "ths:600519.SH"
-    assert result["period"] == "daily"
-    assert result["adjustment"] == "qfq"
-    assert result["barAggregation"] == "aligned"
-    assert result["timezone"] == "Asia/Shanghai"
+    assert set(result.keys()) == {"items", "olderData"}
+    assert result["olderData"] == "exhausted"
 
 
-async def test_bar_aggregation_all_accepted(fake_upstream):
-    """三种聚合口径均接受（同花顺日线本身即上海零点边界）。"""
+async def test_bar_aggregation_original_accepted(fake_upstream):
+    """THS 只有原生日线：original 通过，其它口径由 bars 层显式拒绝。"""
     fake_upstream.set_default({"item": [A_SHARE_ITEM]})
-    for aggregation in ["original", "aligned", "europe-traditional"]:
-        result = await bars.fetch_bars(
-            fake_upstream,
-            instrument=instrument("600519.SH", "a-share"),
-            period="daily",
-            adjustment="none",
-            bar_aggregation=aggregation,
-            limit=10,
-            before_timestamp=None,
-            now_ms=NOW,
-        )
-        assert result["barAggregation"] == aggregation
+    result = await bars.fetch_bars(
+        fake_upstream,
+        instrument=instrument("600519.SH", "a-share"),
+        period="D",
+        adjustment="none",
+        aggregation="original",
+        limit=10,
+        before_timestamp=None,
+        now_ms=NOW,
+    )
+    assert set(result.keys()) == {"items", "olderData"}
 
 
 async def test_unknown_asset_type_rejected(fake_upstream):
@@ -328,9 +336,9 @@ async def test_unknown_asset_type_rejected(fake_upstream):
         await bars.fetch_bars(
             fake_upstream,
             instrument=instrument("600519.SH", "something-new"),
-            period="daily",
+            period="D",
             adjustment="none",
-            bar_aggregation="original",
+            aggregation="original",
             limit=10,
             before_timestamp=None,
             now_ms=NOW,
@@ -344,9 +352,9 @@ async def test_missing_thscode_raises_invalid_request(fake_upstream):
         await bars.fetch_bars(
             fake_upstream,
             instrument={},
-            period="daily",
+            period="D",
             adjustment="none",
-            bar_aggregation="original",
+            aggregation="original",
             limit=10,
             before_timestamp=None,
             now_ms=NOW,
@@ -363,9 +371,9 @@ async def test_missing_price_fields_tolerated(fake_upstream):
     result = await bars.fetch_bars(
         fake_upstream,
         instrument=instrument("600519.SH", "a-share"),
-        period="daily",
+        period="D",
         adjustment="none",
-        bar_aggregation="original",
+        aggregation="original",
         limit=10,
         before_timestamp=None,
         now_ms=NOW,
